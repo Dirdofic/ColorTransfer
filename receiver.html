@@ -1,0 +1,19 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ColorTransfer Receiver</title>
+<style>
+body{font:16px system-ui;background:#10131a;color:white;padding:18px;max-width:850px;margin:auto}p{color:#bdc7d8}video{display:block;width:min(90vw,520px);aspect-ratio:1;object-fit:cover;background:#000;margin:12px auto;border-radius:10px}button{padding:12px;margin:6px;background:#5685ff;color:white;border:0;border-radius:8px;font-weight:bold}textarea{width:100%;height:220px;box-sizing:border-box;background:#202838;color:white;padding:12px}
+</style><h2>ColorTransfer · Приёмник</h2><p>Включи камеру, наведи на сетку телефона так, чтобы она была по центру кадра. Считывай каждый кадр и после успешного приёма переключай телефон на следующий.</p>
+<video id="v" autoplay muted playsinline></video><center><button id="cam">Включить камеру</button><button id="read" disabled>Считать кадр</button><button id="reset">Сброс</button></center><p id="status">Ожидание камеры.</p><textarea id="out" readonly placeholder="Полученный код появится здесь"></textarea><button id="copy">Копировать</button><button id="save">Скачать TXT</button><canvas id="c" hidden></canvas>
+<script>
+const pal=[[0,0,0],[255,255,255],[255,0,0],[0,255,0],[0,0,255],[255,255,0],[255,0,255],[0,255,255],[128,0,0],[0,128,0],[0,0,128],[128,128,0],[128,0,128],[0,128,128],[128,128,128],[255,128,0]];
+let stream=null,seq=0,bytes=[],length=null;const v=document.getElementById('v'),c=document.getElementById('c'),x=c.getContext('2d',{willReadFrequently:true});
+function say(t){status.textContent=t}
+function nearest(r,g,b){let z=0,m=1e12;pal.forEach((p,i)=>{let d=(r-p[0])**2+(g-p[1])**2+(b-p[2])**2;if(d<m)m=d,z=i});return z}
+function sample(){let w=v.videoWidth,h=v.videoHeight;if(!w||!h)throw Error('Камера ещё не готова');let s=Math.min(w,h);c.width=c.height=400;x.drawImage(v,(w-s)/2,(h-s)/2,s,s,0,0,400,400);let a=[];for(let y=0;y<4;y++)for(let xx=0;xx<4;xx++){let d=x.getImageData((xx+.5)*100-2,(y+.5)*100-2,5,5).data,r=0,g=0,b=0;for(let i=0;i<100;i+=4)r+=d[i],g+=d[i+1],b+=d[i+2];a.push(nearest(r/25,g/25,b/25))}return a}
+function crc(s,a){let q=s;for(let n of a)q^=n;return q&15}
+cam.onclick=async()=>{try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'},audio:false});v.srcObject=stream;read.disabled=false;say('Камера включена. Считай первый кадр.')}catch(e){say('Ошибка камеры: '+e.message+'. Разреши доступ к камере; может понадобиться HTTPS или localhost.')}};
+read.onclick=()=>{try{let a=sample(),s=a[0],d=a.slice(2);if(crc(s,d)!==a[1])throw Error('Ошибка распознавания цветов. Повтори этот кадр.');if(s!==(seq&15))throw Error('Неверный порядок кадра. Ожидался кадр '+(seq+1));let q=[];for(let i=0;i<14;i+=2)q.push(d[i]*16+d[i+1]);bytes.push(...q);seq++;if(length===null&&bytes.length>=4){length=(bytes[0]*16777216)+(bytes[1]<<16)+(bytes[2]<<8)+bytes[3];if(length>1000000)throw Error('Слишком большая или неверная длина. Нажми сброс.')}if(length!==null){let got=bytes.slice(4,4+length);if(got.length>=length){out.value=new TextDecoder().decode(new Uint8Array(got));say('Готово! Принято '+length+' байт.');read.disabled=true}else say('Кадр принят. '+got.length+'/'+length+' байт. Переключи телефон на следующий кадр.')}else say('Первый кадр принят. Переключи телефон на следующий кадр.')}catch(e){say(e.message)}};
+reset.onclick=()=>{seq=0;bytes=[];length=null;out.value='';read.disabled=!stream;say('Сброшено. Начни с первого кадра.')};
+copy.onclick=async()=>{try{await navigator.clipboard.writeText(out.value);say('Скопировано.')}catch(e){say('Не удалось скопировать: '+e.message)}};
+save.onclick=()=>{let a=document.createElement('a'),u=URL.createObjectURL(new Blob([out.value],{type:'text/plain;charset=utf-8'}));a.href=u;a.download='received.py';a.click();URL.revokeObjectURL(u)};
+window.onbeforeunload=()=>stream&&stream.getTracks().forEach(t=>t.stop());
+</script>
