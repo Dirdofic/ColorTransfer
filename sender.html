@@ -8,13 +8,13 @@
 <textarea id="source" placeholder="Вставь текст или Python-код"></textarea>
 <div><button id="prepare">Подготовить передачу</button><span id="status" class="muted"></span></div>
 <p class="muted">Передача идёт автоматически. Не переключай приложение и не гаси экран телефона. Интернет не требуется.</p>
-<div class="screen" id="screen"><div class="counter" id="counter">Подготовка…</div><div class="square" id="square"></div><button id="stop">Остановить</button></div>
+<div class="screen" id="screen"><div class="counter" id="counter">Подготовка…</div><div class="square" id="square"></div><div><button id="retry">Повторить</button><button id="stop">Остановить</button></div></div>
 <script>
 'use strict';
 const $=id=>document.getElementById(id);
 const COLORS=['#000000','#ffffff','#ff0000','#00ff00','#0000ff','#ffff00','#ff00ff','#00ffff','#800000','#008000','#000080','#808000','#800080','#008080','#808080','#ff8000'];
 const SYNC_MS=240,MARKER_MS=700,SYMBOL_MS=130;
-let symbols=[],timer=null,wake=null,running=false,prepared=false;
+let symbols=[],wake=null,running=false,prepared=false,runToken=0;
 function crc32(data){let c=0xffffffff;for(const b of data){c^=b;for(let k=0;k<8;k++)c=(c>>>1)^((c&1)?0xedb88320:0)}return(c^0xffffffff)>>>0}
 function makeSymbols(text){
  const payload=new TextEncoder().encode(text);if(payload.length>2000000)throw Error('Максимальный размер — 2 МБ.');
@@ -22,26 +22,27 @@ function makeSymbols(text){
  const all=[...head,...payload],out=[];for(const b of all)out.push(b>>>4,b&15);return out;
 }
 function paint(color){$('square').style.backgroundColor=color}
-function sleep(ms){return new Promise(resolve=>timer=setTimeout(resolve,ms))}
+function sleep(ms,token){return new Promise(resolve=>setTimeout(()=>resolve(token===runToken),ms))}
 async function run(){
- running=true;$('screen').style.display='flex';
- try{if(document.documentElement.requestFullscreen)await document.documentElement.requestFullscreen().catch(()=>{});if('wakeLock'in navigator)wake=await navigator.wakeLock.request('screen').catch(()=>null)}catch{}
- paint('#ff00ff');$('counter').textContent='Синхронизация камеры…';await sleep(500);
- for(let i=0;i<8;i++){paint(i%2===0?COLORS[0]:COLORS[1]);$('counter').textContent='Синхронизация · '+(i+1)+'/8';await sleep(SYNC_MS)}
- for(let i=0;i<16;i++){paint(COLORS[i]);$('counter').textContent='Калибровка · '+(i+1)+'/16';await sleep(SYNC_MS)}
- paint(COLORS[7]);$('counter').textContent='Старт…';await sleep(MARKER_MS);
+ const token=++runToken;running=true;$('screen').style.display='flex';
+ try{if(!document.fullscreenElement&&document.documentElement.requestFullscreen)await document.documentElement.requestFullscreen().catch(()=>{});if('wakeLock'in navigator&&!wake)wake=await navigator.wakeLock.request('screen').catch(()=>null)}catch{}
+ paint('#ff00ff');$('counter').textContent='Синхронизация камеры…';if(!await sleep(500,token))return;
+ for(let i=0;i<8;i++){paint(i%2===0?COLORS[0]:COLORS[1]);$('counter').textContent='Синхронизация · '+(i+1)+'/8';if(!await sleep(SYNC_MS,token))return}
+ for(let i=0;i<16;i++){paint(COLORS[i]);$('counter').textContent='Калибровка · '+(i+1)+'/16';if(!await sleep(SYNC_MS,token))return}
+ paint(COLORS[7]);$('counter').textContent='Старт…';if(!await sleep(MARKER_MS,token))return;
  const start=performance.now();
- for(let i=0;i<symbols.length&&running;i++){
+ for(let i=0;i<symbols.length&&running&&token===runToken;i++){
   paint(COLORS[symbols[i]]);
   $('counter').textContent='Передача · '+(i+1)+' / '+symbols.length+' символов';
-  const target=start+(i+1)*SYMBOL_MS;await sleep(Math.max(0,target-performance.now()));
+  const target=start+(i+1)*SYMBOL_MS;if(!await sleep(Math.max(0,target-performance.now()),token))return;
  }
- if(running){paint('#00ff00');$('counter').textContent='Передача завершена';}
+ if(running&&token===runToken){paint('#00ff00');$('counter').textContent='Передача завершена';}
 }
 $('prepare').addEventListener('click',()=>{
  if(prepared){if(!running)run();return}
  try{symbols=makeSymbols($('source').value);if(!symbols.length)throw Error('Сначала вставь текст.');prepared=true;$('source').disabled=true;$('prepare').textContent='Начать передачу';$('status').textContent=' Готово: '+$('source').value.length+' символов · '+symbols.length+' цветовых шагов'}
  catch(e){$('status').textContent=' '+e.message}
 });
-$('stop').addEventListener('click',()=>{running=false;clearTimeout(timer);wake?.release();if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});location.reload()});
+$('retry').addEventListener('click',()=>{if(prepared)run()});
+$('stop').addEventListener('click',()=>{running=false;runToken++;wake?.release();if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});location.reload()});
 </script></body></html>
