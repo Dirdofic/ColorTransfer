@@ -36,15 +36,15 @@ function syncLoop(){
   const y=luminance(rgb),bin=y<78?0:y>175?1:-1,now=performance.now();
   if(bin!==-1&&bin!==lastBinary){
    if(lastChange){const dt=now-lastChange;if(dt>100&&dt<500){period=period*.65+dt*.35}}
-   syncRuns.push({bin,time:now});if(syncRuns.length>8)syncRuns.shift();
+   syncRuns.push({bin,time:now});if(syncRuns.length>9)syncRuns.shift();
    lastBinary=bin;lastChange=now;
-   if(syncRuns.length===8&&syncRuns.every((v,i)=>i===0||v.bin!==syncRuns[i-1].bin)){
+   if(syncRuns.length===9&&syncRuns.every((v,i)=>i===0||v.bin!==syncRuns[i-1].bin)){
     mode='cal';say('Сигнал найден · калибрую 16 цветов…');
-    const syncEnd=syncRuns[7].time;
+    const syncEnd=syncRuns[8].time;
     calibration=[];
     for(let i=0;i<16;i++){
-     const target=syncEnd+period*(1.5+i);
-     setTimeout(()=>{if(mode!=='cal')return;const c=average();if(c)calibration[i]=c;if(i===15)waitMarker(syncEnd+period*17)},Math.max(0,target-now));
+     const target=syncEnd+period*(0.5+i);
+     setTimeout(()=>{if(mode!=='cal')return;const c=average();if(c)calibration[i]=c;if(i===15)waitMarker(syncEnd+period*16)},Math.max(0,target-now));
     }
    }
   }
@@ -53,7 +53,7 @@ function syncLoop(){
 }
 function waitMarker(syncEnd){
  if(mode!=='cal')return;
- const markerStart=syncEnd+period*17;
+ const markerStart=syncEnd;
  const dataStart=markerStart+MARKER_MS+SYMBOL_MS/2;
  const delay=Math.max(0,dataStart-performance.now());
  setTimeout(()=>{if(mode!=='cal')return;if(calibration.length!==16||calibration.some(x=>!x)){mode='sync';syncRuns=[];lastBinary=null;lastChange=0;say('Калибровка не удалась. Повтори передачу.');raf=requestAnimationFrame(syncLoop);return}
