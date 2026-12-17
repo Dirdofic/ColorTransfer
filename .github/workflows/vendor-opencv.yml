@@ -1,4 +1,4 @@
-name: Vendor OpenCV.js
+name: Vendor QR libraries
 on:
   workflow_dispatch:
 permissions:
@@ -8,16 +8,19 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Download OpenCV.js
+      - name: Download offline QR libraries
         run: |
           mkdir -p vendor
-          curl -L --fail --retry 3 "https://docs.opencv.org/4.x/opencv.js" -o vendor/opencv.js
-          test -s vendor/opencv.js
-          echo "OpenCV.js size: $(wc -c < vendor/opencv.js) bytes"
-      - name: Commit bundled library
+          curl -L --fail --retry 3 "https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js" -o vendor/qrcode.js
+          curl -L --fail --retry 3 "https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js" -o vendor/jsQR.js
+          test -s vendor/qrcode.js
+          test -s vendor/jsQR.js
+          echo "qrcode.js: $(wc -c < vendor/qrcode.js) bytes"
+          echo "jsQR.js: $(wc -c < vendor/jsQR.js) bytes"
+      - name: Commit bundled libraries
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add vendor/opencv.js
-          git commit -m "vendor: bundle OpenCV.js for offline use" || echo "No changes"
+          git add vendor/qrcode.js vendor/jsQR.js
+          git commit -m "vendor: bundle QR encoder and decoder for offline use" || echo "No changes"
           git push
