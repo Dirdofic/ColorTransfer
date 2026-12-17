@@ -1,48 +1,46 @@
 <!doctype html>
-<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"><meta name="theme-color" content="#080a0f"><title>ColorTransfer 2.0 · Sender</title>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"><meta name="theme-color" content="#080a0f"><title>ColorTransfer · QR Sender</title>
 <style>
-*{box-sizing:border-box}body{margin:0;padding:22px;max-width:760px;margin:auto;background:#10131a;color:#f4f6fb;font:16px system-ui}h1{font-size:25px}p{color:#bdc7d8;line-height:1.5}textarea{width:100%;height:190px;background:#202838;color:white;padding:13px;border:1px solid #52617a;border-radius:12px;font:14px ui-monospace,monospace}button{padding:12px 17px;margin:8px 6px 8px 0;background:#5685ff;color:white;border:0;border-radius:9px;font-weight:700;font-size:15px}.muted{color:#9eabc0;font-size:13px}.screen{display:none;position:fixed;inset:0;background:#080a0f;align-items:center;justify-content:center;flex-direction:column;gap:12px;z-index:5}.grid{width:min(88vw,76vh);height:min(88vw,76vh);display:grid;grid-template-columns:repeat(32,1fr);grid-template-rows:repeat(32,1fr);gap:1px;background:#777;padding:2px;aspect-ratio:1}.cell{background:#fff}.counter{color:white;font-weight:700;text-align:center}.screen button{background:#26334a}.hint{max-width:90vw;text-align:center;color:#aab6c9;font-size:12px}
-</style></head><body>
-<h1>ColorTransfer 2.0 · Передатчик</h1>
-<p>Вставь текст или код. На экране появится чёрно-белая сетка. Направь её на камеру компьютера целиком и держи телефон неподвижно, пока приёмник собирает блоки.</p>
+*{box-sizing:border-box}body{margin:0;padding:22px;max-width:760px;margin:auto;background:#10131a;color:#f4f6fb;font:16px system-ui}h1{font-size:25px}p{color:#bdc7d8;line-height:1.5}textarea{width:100%;height:190px;background:#202838;color:white;padding:13px;border:1px solid #52617a;border-radius:12px;font:14px ui-monospace,monospace}button{padding:12px 17px;margin:8px 6px 8px 0;background:#5685ff;color:white;border:0;border-radius:9px;font-weight:700;font-size:15px}.muted{color:#9eabc0;font-size:13px}.screen{display:none;position:fixed;inset:0;background:#080a0f;align-items:center;justify-content:center;flex-direction:column;gap:12px;z-index:5;padding:12px}.qrbox{width:min(88vw,72vh);aspect-ratio:1;background:#fff;padding:3%;display:flex;align-items:center;justify-content:center;border-radius:4px}.qrbox img{width:100%;height:100%;object-fit:contain;image-rendering:pixelated}.counter{color:white;font-weight:700;text-align:center}.hint{max-width:90vw;text-align:center;color:#aab6c9;font-size:12px}
+</style><script src="./vendor/qrcode.js"></script></head><body>
+<h1>ColorTransfer · QR Sender</h1>
+<p>Вставь текст или код. Телефон будет показывать крупные QR-коды по очереди. Держи экран перед камерой компьютера — каждый код повторяется по кругу, поэтому пропущенные кадры не страшны.</p>
 <textarea id="source" placeholder="Вставь текст или Python-код"></textarea>
-<div><button id="prepare">Подготовить</button><span id="status" class="muted"></span></div>
-<p class="muted">Полностью офлайн после скачивания HTML. Режим AUTO: кадры повторяются по кругу, пропущенные блоки автоматически принимаются при следующем показе.</p>
-<div class="screen" id="screen"><div class="counter" id="counter">Подготовка…</div><div class="grid" id="grid"></div><div class="hint">Держи весь квадрат в кадре. Не сворачивай страницу и не выключай экран.</div><div><button id="retry">Начать заново</button><button id="stop">Остановить</button></div></div>
+<div><button id="start">Начать передачу</button><span id="status" class="muted"></span></div>
+<p class="muted">Передача офлайн. Для работы без интернета скачай страницу вместе с папкой vendor. Рекомендуется максимальная яркость экрана.</p>
+<div class="screen" id="screen"><div class="counter" id="counter">Подготовка…</div><div class="qrbox"><img id="qr" alt="Передаваемый QR-код"></div><div class="hint">Держи QR целиком в кадре камеры. Не выключай экран — коды повторяются автоматически.</div><div><button id="again">С начала</button><button id="stop">Остановить</button></div></div>
 <script>
 'use strict';
 const $=id=>document.getElementById(id);
-const N=32,FRAME_BYTES=128,HEADER=11,PAYLOAD=113,CRC_AT=124,FRAME_MS=1050;
-let frames=[],timer=null,pos=0,wake=null,prepared=false;
-function crc16(a,end=a.length){let c=0xffff;for(let i=0;i<end;i++){c^=a[i]<<8;for(let j=0;j<8;j++)c=(c&0x8000)?((c<<1)^0x1021)&65535:(c<<1)&65535}return c}
-function u16(a,p,v){a[p]=(v>>>8)&255;a[p+1]=v&255}
-function u32(a,p,v){a[p]=v>>>24&255;a[p+1]=v>>>16&255;a[p+2]=v>>>8&255;a[p+3]=v&255}
-function makeFrames(text){
- const bytes=new TextEncoder().encode(text);if(!bytes.length)throw Error('Сначала вставь текст.');if(bytes.length>5_000_000)throw Error('Максимальный размер — 5 МБ.');
- const total=Math.ceil(bytes.length/PAYLOAD);if(total>65535)throw Error('Слишком много блоков.');
- const id=new Uint8Array(2);crypto.getRandomValues(id);const tid=(id[0]<<8)|id[1],out=[];
- for(let index=0;index<total;index++){
-  const a=new Uint8Array(FRAME_BYTES);a.set([0x43,0x54,0x32,0x30]);u16(a,4,tid);u16(a,6,index);u16(a,8,total);
-  const part=bytes.slice(index*PAYLOAD,Math.min(bytes.length,(index+1)*PAYLOAD));a[10]=part.length;a.set(part,HEADER);
-  const c=crc16(a,CRC_AT);a[CRC_AT]=c>>>8;a[CRC_AT+1]=c&255;a[126]=0xA5;a[127]=0x5A;out.push(a);
- }
- return out;
+const CHUNK=80,FRAME_MS=700;
+let frames=[],pos=0,timer=null,wake=null;
+function crc16(a){let c=0xffff;for(const x of a){c^=x<<8;for(let j=0;j<8;j++)c=(c&0x8000)?((c<<1)^0x1021)&65535:(c<<1)&65535}return c.toString(16).padStart(4,'0')}
+function toB64(a){let s='';for(let i=0;i<a.length;i+=0x8000)s+=String.fromCharCode(...a.subarray(i,i+0x8000));return btoa(s)}
+function makeFrames(value){
+ const bytes=new TextEncoder().encode(value);if(!bytes.length)throw Error('Сначала вставь текст.');if(bytes.length>5_000_000)throw Error('Максимальный размер — 5 МБ.');
+ const total=Math.ceil(bytes.length/CHUNK);if(total>99999)throw Error('Слишком много частей.');
+ const id=Array.from(crypto.getRandomValues(new Uint8Array(4)),x=>x.toString(16).padStart(2,'0')).join('');
+ return Array.from({length:total},(_,i)=>{const part=bytes.slice(i*CHUNK,Math.min((i+1)*CHUNK,bytes.length));return 'CT3|'+id+'|'+i+'|'+total+'|'+crc16(part)+'|'+toB64(part)});
 }
-function drawFrame(a){
- const bits=new Uint8Array(N*N*1);let k=0;
- for(const byte of a)for(let b=7;b>=0;b--)bits[k++]=(byte>>>b)&1;
- const grid=$('grid');grid.replaceChildren();const frag=document.createDocumentFragment();
- for(let i=0;i<bits.length;i++){const d=document.createElement('i');d.className='cell';d.style.background=bits[i]?'#fff':'#000';frag.append(d)}
- grid.append(frag);
+function show(){
+ if(!frames.length)return;
+ const qr=qrcode(0,'H');qr.addData(frames[pos],'Byte');qr.make();
+ $('qr').src=qr.createDataURL(10,8);
+ $('counter').textContent='QR '+(pos+1)+' / '+frames.length+' · повтор по кругу';
+ pos=(pos+1)%frames.length;
 }
-function show(){if(!frames.length)return;drawFrame(frames[pos]);$('counter').textContent='Блок '+(pos+1)+' / '+frames.length+' · повтор по кругу';pos=(pos+1)%frames.length}
 async function start(){
- clearInterval(timer);pos=0;$('screen').style.display='flex';
- try{if(!document.fullscreenElement&&document.documentElement.requestFullscreen)await document.documentElement.requestFullscreen().catch(()=>{});if('wakeLock'in navigator)wake=await navigator.wakeLock.request('screen').catch(()=>null)}catch{}
- show();timer=setInterval(show,FRAME_MS);
+ try{
+  if(!window.qrcode)throw Error('Библиотека QR не загружена. Скачай папку vendor вместе со страницей.');
+  if(!frames.length)frames=makeFrames($('source').value);
+  clearInterval(timer);pos=0;$('screen').style.display='flex';
+  if(!document.fullscreenElement&&document.documentElement.requestFullscreen)await document.documentElement.requestFullscreen().catch(()=>{});
+  if('wakeLock'in navigator)wake=await navigator.wakeLock.request('screen').catch(()=>null);
+  show();timer=setInterval(show,FRAME_MS);
+ }catch(e){$('status').textContent=' '+e.message}
 }
-$('prepare').onclick=()=>{try{frames=makeFrames($('source').value);prepared=true;$('source').disabled=true;$('prepare').textContent='Запустить';$('status').textContent=' Готово: '+new TextEncoder().encode($('source').value).length+' байт · '+frames.length+' блоков · '+PAYLOAD+' байт/блок';$('prepare').onclick=start}catch(e){$('status').textContent=' '+e.message}};
-$('retry').onclick=start;
+$('start').onclick=()=>{try{frames=makeFrames($('source').value);$('status').textContent=' '+new TextEncoder().encode($('source').value).length+' байт · '+frames.length+' QR-кодов';start()}catch(e){$('status').textContent=' '+e.message}};
+$('again').onclick=()=>{pos=0;show();clearInterval(timer);timer=setInterval(show,FRAME_MS)};
 $('stop').onclick=()=>{clearInterval(timer);timer=null;wake?.release();wake=null;if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});$('screen').style.display='none'};
 window.addEventListener('pagehide',()=>{clearInterval(timer);wake?.release()});
 </script></body></html>
