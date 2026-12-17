@@ -1,93 +1,67 @@
 <!doctype html>
-<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#10131a"><title>ColorTransfer 2.0 · Receiver</title>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#10131a"><title>ColorTransfer · QR Receiver</title>
 <style>
-*{box-sizing:border-box}body{margin:0;padding:18px;max-width:920px;margin:auto;background:#10131a;color:#f4f6fb;font:16px system-ui}h1{font-size:25px}p{color:#bdc7d8;line-height:1.5}video{display:block;width:min(92vw,640px);aspect-ratio:4/3;object-fit:cover;background:#000;margin:12px auto;border-radius:12px}button,select{padding:11px 14px;margin:6px 5px 6px 0;background:#5685ff;color:white;border:0;border-radius:9px;font-weight:700;font-size:14px}select{background:#26334a;max-width:100%}textarea{width:100%;height:230px;background:#202838;color:white;padding:12px;border:1px solid #52617a;border-radius:10px;font:14px ui-monospace,monospace}.muted{font-size:13px;color:#9eabc0}.row{display:flex;flex-wrap:wrap;align-items:center;gap:4px}#status{padding:10px 0;color:#dce5f5;min-height:44px}.bar{height:8px;background:#283246;border-radius:9px;overflow:hidden}.bar>div{height:100%;width:0;background:#5685ff;transition:width .15s}.view{position:relative}.guide{position:absolute;left:50%;top:50%;width:min(68vw,420px);aspect-ratio:1;transform:translate(-50%,-50%);border:2px solid #48e0a4;box-shadow:0 0 0 999px #0003;pointer-events:none;border-radius:8px}.small{font-size:12px;color:#9eabc0}
-</style><script>window.Module={onRuntimeInitialized(){window.__opencvReady=true;document.dispatchEvent(new Event('opencv-ready'))}}</script>
-<script src="./vendor/opencv.js"></script>
-</head><body>
-<h1>ColorTransfer 2.0 · Приёмник</h1>
-<p>Нажми «Включить камеру». Наведи её на сетку телефона так, чтобы квадрат полностью помещался в зелёную рамку. Приём идёт автоматически: блоки принимаются повторно, дубликаты отбрасываются.</p>
-<div class="view"><video id="video" autoplay muted playsinline></video><div class="guide"></div></div>
+*{box-sizing:border-box}body{margin:0;padding:18px;max-width:920px;margin:auto;background:#10131a;color:#f4f6fb;font:16px system-ui}h1{font-size:25px}p{color:#bdc7d8;line-height:1.5}video{display:block;width:min(92vw,640px);aspect-ratio:4/3;object-fit:cover;background:#000;margin:12px auto;border-radius:12px}button,select{padding:11px 14px;margin:6px 5px 6px 0;background:#5685ff;color:white;border:0;border-radius:9px;font-weight:700;font-size:14px}select{background:#26334a;max-width:100%}textarea{width:100%;height:230px;background:#202838;color:white;padding:12px;border:1px solid #52617a;border-radius:10px;font:14px ui-monospace,monospace}.muted{font-size:13px;color:#9eabc0}.row{display:flex;flex-wrap:wrap;align-items:center;gap:4px}#status{padding:10px 0;color:#dce5f5;min-height:44px}.bar{height:8px;background:#283246;border-radius:9px;overflow:hidden}.bar>div{height:100%;width:0;background:#5685ff;transition:width .15s}.guide{position:relative;width:min(75vw,420px);aspect-ratio:1;margin:10px auto;border:2px dashed #48e0a4;border-radius:12px;display:flex;align-items:center;justify-content:center;color:#aab6c9;font-size:13px;text-align:center;padding:20px}.small{font-size:12px;color:#9eabc0}
+</style><script src="./vendor/jsQR.js"></script></head><body>
+<h1>ColorTransfer · QR Receiver</h1>
+<p>Нажми «Включить камеру» и наведи её на QR-код на телефоне. Приёмник сам распознаёт коды, проверяет контрольную сумму и собирает текст. Повторяющиеся QR-коды не мешают.</p>
+<video id="video" autoplay muted playsinline></video><div class="guide">Держи QR-код целиком внутри этой области камеры</div>
 <div class="row"><button id="start">Включить камеру</button><select id="devices" hidden></select><button id="reset">Сбросить</button></div>
 <div class="bar"><div id="progress"></div></div><div id="status" role="status">Ожидание камеры.</div>
-<div class="small" id="details">Протокол GRID · 32 × 32 · AUTO</div>
-<label for="output">Полученный текст</label><textarea id="output" readonly placeholder="Текст появится после получения всех блоков и проверки контрольных сумм"></textarea>
+<div class="small" id="details">QR · коррекция ошибок H · автоматическая сборка</div>
+<label for="output">Полученный текст</label><textarea id="output" readonly placeholder="Текст появится после получения всех частей"></textarea>
 <div class="row"><button id="copy">Копировать</button><button id="save">Скачать TXT</button></div>
 <canvas id="canvas" hidden></canvas>
 <script>
 'use strict';
-const $=id=>document.getElementById(id),N=32,FRAME_BYTES=128,HEADER=11,PAYLOAD=113,CRC_AT=124;
-const video=$('video'),canvas=$('canvas'),ctx=canvas.getContext('2d',{willReadFrequently:true});
-let stream=null,scanTimer=null,chunks=new Map(),transfer=null,total=null,receivedBytes=0,lastKey='',lastAt=0,scanning=false;
+const $=id=>document.getElementById(id),video=$('video'),canvas=$('canvas'),ctx=canvas.getContext('2d',{willReadFrequently:true});
+let stream=null,scanTimer=null,chunks=new Map(),transfer=null,total=null,scanning=false,lastFrame='';
 function say(s){$('status').textContent=s}
-function crc16(a,end=a.length){let c=0xffff;for(let i=0;i<end;i++){c^=a[i]<<8;for(let j=0;j<8;j++)c=(c&0x8000)?((c<<1)^0x1021)&65535:(c<<1)&65535}return c}
-function sampleFrame(){
- const w=video.videoWidth,h=video.videoHeight;if(!w||!h)return null;
- const side=Math.min(w,h)*0.78,sx=(w-side)/2,sy=(h-side)/2,S=320;
- canvas.width=S;canvas.height=S;ctx.drawImage(video,sx,sy,side,side,0,0,S,S);
- const bytes=new Uint8Array(FRAME_BYTES),cell=S/N;
- if(window.__opencvReady&&window.cv){
-  let src=null,gray=null,binary=null;
-  try{
-   src=cv.imread(canvas);gray=new cv.Mat();binary=new cv.Mat();
-   cv.cvtColor(src,gray,cv.COLOR_RGBA2GRAY);
-   cv.adaptiveThreshold(gray,binary,255,cv.ADAPTIVE_THRESH_GAUSSIAN_C,cv.THRESH_BINARY,31,5);
-   const d=binary.data,margin=3;let bit=0;
-   for(let row=0;row<N;row++)for(let col=0;col<N;col++){
-    let sum=0,count=0,cx=Math.round((col+.5)*cell),cy=Math.round((row+.5)*cell);
-    for(let yy=-margin;yy<=margin;yy+=2)for(let xx=-margin;xx<=margin;xx+=2){sum+=d[(cy+yy)*S+cx+xx];count++}
-    if(sum/count>127)bytes[bit>>3]|=1<<(7-(bit&7));bit++;
-   }
-   return bytes;
-  }catch(e){return null}
-  finally{src?.delete();gray?.delete();binary?.delete()}
- }
- const im=ctx.getImageData(0,0,S,S).data,lums=new Uint8Array(S*S);let lo=255,hi=0,k=0;
- for(let i=0;i<im.length;i+=4){const y=im[i]*.2126+im[i+1]*.7152+im[i+2]*.0722;lums[k++]=y;if(y<lo)lo=y;if(y>hi)hi=y}
- if(hi-lo<35)return null;const threshold=(lo+hi)/2;let bit=0;
- for(let row=0;row<N;row++)for(let col=0;col<N;col++){
-  let sum=0,count=0,cx=Math.round((col+.5)*cell),cy=Math.round((row+.5)*cell);
-  for(let yy=-2;yy<=2;yy++)for(let xx=-2;xx<=2;xx++){sum+=lums[(cy+yy)*S+cx+xx];count++}
-  if(sum/count>threshold)bytes[bit>>3]|=1<<(7-(bit&7));bit++;
- }
- return bytes;
-}
-function parseFrame(a){
- if(!a||a[0]!==0x43||a[1]!==0x54||a[2]!==0x32||a[3]!==0x30||a[126]!==0xA5||a[127]!==0x5A)return null;
- const tid=(a[4]<<8)|a[5],index=(a[6]<<8)|a[7],count=(a[8]<<8)|a[9],len=a[10];
- if(!count||index>=count||len>PAYLOAD||(!len&&count!==1))return null;
- const expected=(a[CRC_AT]<<8)|a[CRC_AT+1];if(crc16(a,CRC_AT)!==expected)return null;
- return {tid,index,count,payload:a.slice(HEADER,HEADER+len)};
-}
-function scan(){
- if(!scanning||video.readyState<2)return;
- try{
-  const f=parseFrame(sampleFrame());
-  if(f){
-   const key=f.tid+':'+f.index,now=performance.now();
-   if(transfer!==f.tid){transfer=f.tid;total=f.count;chunks.clear();receivedBytes=0;$('output').value='';}
-   if(total!==f.count)return;
-   if(!chunks.has(f.index)){chunks.set(f.index,f.payload);receivedBytes+=f.payload.length;$('progress').style.width=(chunks.size/total*100)+'%';say('Принято блоков: '+chunks.size+' / '+total+' · '+receivedBytes+' байт');$('details').textContent='Сигнал обнаружен · ID '+f.tid+' · последний блок '+(f.index+1)}
-   if(chunks.size===total)assemble();
-  }
- }catch(e){/* пропускаем неудачный кадр камеры */}
+function crc16(a){let c=0xffff;for(const x of a){c^=x<<8;for(let j=0;j<8;j++)c=(c&0x8000)?((c<<1)^0x1021)&65535:(c<<1)&65535}return c.toString(16).padStart(4,'0')}
+function fromB64(s){const bin=atob(s),a=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)a[i]=bin.charCodeAt(i);return a}
+function accept(data){
+ const p=data.split('|');if(p.length!==6||p[0]!=='CT3')return;
+ const id=p[1],index=Number(p[2]),count=Number(p[3]),sum=p[4];
+ if(!/^[a-f0-9]{8}$/.test(id)||!Number.isInteger(index)||!Number.isInteger(count)||count<1||count>99999||index<0||index>=count||!/^[a-f0-9]{4}$/.test(sum))return;
+ let part;try{part=fromB64(p[5])}catch{return}
+ if(!part.length||part.length>80||crc16(part)!==sum)return;
+ if(transfer!==id){transfer=id;total=count;chunks.clear();$('output').value='';$('progress').style.width='0%'}
+ if(total!==count||chunks.has(index))return;
+ chunks.set(index,part);
+ const bytes=Array.from(chunks.values()).reduce((n,a)=>n+a.length,0);
+ $('progress').style.width=(chunks.size/total*100)+'%';
+ say('Принято '+chunks.size+' из '+total+' QR · '+bytes+' байт');
+ $('details').textContent='ID '+id+' · последний QR '+(index+1)+' · дубликаты игнорируются';
+ if(chunks.size===total)assemble();
 }
 function assemble(){
- const size=Array.from(chunks.values()).reduce((n,a)=>n+a.length,0),all=new Uint8Array(size);let offset=0;
- for(let i=0;i<total;i++){const p=chunks.get(i);if(!p){say('Ожидаю недостающие блоки…');return}all.set(p,offset);offset+=p.length}
- try{$('output').value=new TextDecoder('utf-8',{fatal:true}).decode(all);say('Готово! Все '+total+' блоков получены · '+size+' байт.');$('progress').style.width='100%';$('details').textContent='Передача завершена · можно остановить передатчик.';scanning=false;clearInterval(scanTimer)}
- catch(e){say('Блоки собраны, но текст повреждён. Сбрось приём и повтори передачу.')}
+ let size=0;for(let i=0;i<total;i++){const a=chunks.get(i);if(!a)return;size+=a.length}
+ const all=new Uint8Array(size);let offset=0;
+ for(let i=0;i<total;i++){const a=chunks.get(i);all.set(a,offset);offset+=a.length}
+ try{$('output').value=new TextDecoder('utf-8',{fatal:true}).decode(all);say('Готово! Получены все '+total+' QR-кодов · '+size+' байт.');$('progress').style.width='100%';$('details').textContent='Передача завершена · можно остановить передатчик.';scanning=false;clearInterval(scanTimer)}
+ catch{say('Все QR получены, но текст повреждён. Нажми «Сбросить» и повтори передачу.')}
+}
+function scan(){
+ if(!scanning||video.readyState<2||!window.jsQR)return;
+ const vw=video.videoWidth,vh=video.videoHeight;if(!vw||!vh)return;
+ const scale=Math.min(1,960/vw),w=Math.round(vw*scale),h=Math.round(vh*scale);
+ if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h}
+ ctx.drawImage(video,0,0,w,h);
+ const image=ctx.getImageData(0,0,w,h);
+ const code=jsQR(image.data,w,h,{inversionAttempts:'attemptBoth'});
+ if(code&&code.data!==lastFrame){lastFrame=code.data;accept(code.data)}
 }
 function reset(){
- chunks.clear();transfer=null;total=null;receivedBytes=0;$('output').value='';$('progress').style.width='0%';$('details').textContent='Протокол GRID · 32 × 32 · AUTO';
- if(stream){scanning=true;say('Ищу сетку телефона…');clearInterval(scanTimer);scanTimer=setInterval(scan,140)}else say('Сначала включи камеру.');
+ chunks.clear();transfer=null;total=null;lastFrame='';$('output').value='';$('progress').style.width='0%';
+ if(stream){scanning=true;say('Ищу QR-коды…');clearInterval(scanTimer);scanTimer=setInterval(scan,90)}else say('Сначала включи камеру.');
 }
 async function startCamera(){
  try{
-  if(!navigator.mediaDevices?.getUserMedia)throw Error('Камера доступна через HTTPS, localhost или в браузере с разрешением камеры.');
+  if(!window.jsQR)throw Error('Не найдена vendor/jsQR.js. Скачай страницу вместе с папкой vendor.');
+  if(!navigator.mediaDevices?.getUserMedia)throw Error('Камера доступна через HTTPS, localhost или браузер с разрешением камеры.');
   if(stream)stream.getTracks().forEach(t=>t.stop());
   const selected=$('devices').value;
-  stream=await navigator.mediaDevices.getUserMedia({video:selected?{deviceId:{exact:selected},width:{ideal:1920},height:{ideal:1080}}:{width:{ideal:1920},height:{ideal:1080}},audio:false});
+  stream=await navigator.mediaDevices.getUserMedia({video:selected?{deviceId:{exact:selected},width:{ideal:1280},height:{ideal:720}}:{facingMode:'environment',width:{ideal:1280},height:{ideal:720}},audio:false});
   video.srcObject=stream;await video.play();
   const cams=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='videoinput'),sel=$('devices');sel.replaceChildren();
   cams.forEach((d,i)=>{const o=document.createElement('option');o.value=d.deviceId;o.textContent=d.label||('Камера '+(i+1));sel.append(o)});sel.hidden=cams.length<2;
@@ -95,7 +69,7 @@ async function startCamera(){
  }catch(e){say('Ошибка камеры: '+e.message)}
 }
 $('start').onclick=startCamera;$('devices').onchange=startCamera;$('reset').onclick=reset;
-$('copy').onclick=async()=>{try{await navigator.clipboard.writeText($('output').value);say('Текст скопирован.')}catch(e){say('Автокопирование недоступно — выдели текст вручную.')}};
+$('copy').onclick=async()=>{try{await navigator.clipboard.writeText($('output').value);say('Текст скопирован.')}catch{say('Автокопирование недоступно — выдели текст вручную.')}};
 $('save').onclick=()=>{const u=URL.createObjectURL(new Blob([$('output').value],{type:'text/plain;charset=utf-8'})),a=document.createElement('a');a.href=u;a.download='received.txt';a.click();setTimeout(()=>URL.revokeObjectURL(u),1200)};
 window.addEventListener('beforeunload',()=>{clearInterval(scanTimer);stream?.getTracks().forEach(t=>t.stop())});
 </script></body></html>
