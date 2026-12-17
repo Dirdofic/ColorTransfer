@@ -13,7 +13,7 @@
 'use strict';
 const $=id=>document.getElementById(id);
 const COLORS=['#000000','#ffffff','#ff0000','#00ff00','#0000ff','#ffff00','#ff00ff','#00ffff','#800000','#008000','#000080','#808000','#800080','#008080','#808080','#ff8000'];
-const SYNC_MS=240,MARKER_MS=700,SYMBOL_MS=130;
+const SYNC_MS=360,MARKER_MS=1100,SYMBOL_MS=320;
 let symbols=[],wake=null,running=false,prepared=false,runToken=0;
 function crc32(data){let c=0xffffffff;for(const b of data){c^=b;for(let k=0;k<8;k++)c=(c>>>1)^((c&1)?0xedb88320:0)}return(c^0xffffffff)>>>0}
 function makeSymbols(text){
